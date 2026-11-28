@@ -219,7 +219,8 @@ export async function POST(
       throw error;
     }
     const files = formData.getAll("files").filter((entry): entry is File => typeof entry !== "string");
-    if (files.some((file) => file.size > uploadLimits.maxUploadFileBytes)) {
+    if (uploadLimits.maxUploadFileBytes < uploadLimits.maxUploadTotalBytes
+      && files.some((file) => file.size > uploadLimits.maxUploadFileBytes)) {
       return NextResponse.json(
         { error: `Each upload must be ${uploadLimitMb(uploadLimits.maxUploadFileBytes)}MB or smaller` },
         { status: 413 },
