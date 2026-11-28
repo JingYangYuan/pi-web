@@ -12,9 +12,15 @@ export interface PushSubscriptionRecord {
   locale: string;
 }
 
+export interface UnifiedPushRecord {
+  endpoint: string;
+  locale: string;
+}
+
 interface PushStateFile {
   vapidKeys: { publicKey: string; privateKey: string };
   subscriptions: PushSubscriptionRecord[];
+  unifiedEndpoints: UnifiedPushRecord[];
 }
 
 interface WebPushEnvironment {
@@ -23,6 +29,7 @@ interface WebPushEnvironment {
     payload: string,
     vapidKeys: PushStateFile["vapidKeys"],
   ) => Promise<void>;
+  sendUnified: (record: UnifiedPushRecord, payload: string) => Promise<void>;
   loadState: () => PushStateFile | null;
   saveState: (state: PushStateFile) => void;
   generateVapidKeys: () => PushStateFile["vapidKeys"];
@@ -31,6 +38,8 @@ interface WebPushEnvironment {
 export interface WebPushNotifier {
   getVapidPublicKey: () => string;
   addSubscription: (subscription: PushSubscriptionRecord) => void;
+  addUnifiedEndpoint: (record: UnifiedPushRecord) => void;
+  removeUnifiedEndpoint: (endpoint: string) => void;
   /** `sessionName` titles the notification; without one it reads "Session complete". */
   notifySessionComplete: (sessionId: string, sessionName?: string) => Promise<void>;
 }
@@ -73,6 +82,20 @@ function getDefaultEnvironment(): WebPushEnvironment {
         },
       );
     },
+    async sendUnified(record, payload) {
+      // UnifiedPush endpoints (ntfy and other distributors) accept the raw
+      // message body; the Android client parses this JSON itself.
+      const response = await fetch(record.endpoint, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: payload,
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (response.ok) return;
+      const error = new Error(`unified push failed (${response.status})`);
+      (error as { statusCode?: number }).statusCode = response.status;
+      throw error;
+    },
     loadState() {
       const path = stateFilePath();
       if (!existsSync(path)) return null;
@@ -111,8 +134,14 @@ export function localeText(locale: string, key: "sessionComplete" | "taskFinishe
 export function createWebPushNotifier(environment: WebPushEnvironment): WebPushNotifier {
   const state: PushStateFile = (() => {
     const loaded = environment.loadState();
-    if (loaded?.vapidKeys?.publicKey && loaded.vapidKeys.privateKey) return loaded;
-    return { vapidKeys: environment.generateVapidKeys(), subscriptions: [] };
+    if (loaded?.vapidKeys?.publicKey && loaded.vapidKeys.privateKey) {
+      return {
+        ...loaded,
+        subscriptions: Array.isArray(loaded.subscriptions) ? loaded.subscriptions : [],
+        unifiedEndpoints: Array.isArray(loaded.unifiedEndpoints) ? loaded.unifiedEndpoints : [],
+      };
+    }
+    return { vapidKeys: environment.generateVapidKeys(), subscriptions: [], unifiedEndpoints: [] };
   })();
   const saveState = () => {
     environment.saveState(state);
@@ -130,8 +159,21 @@ export function createWebPushNotifier(environment: WebPushEnvironment): WebPushN
       ];
       saveState();
     },
+    addUnifiedEndpoint(record) {
+      state.unifiedEndpoints = [
+        ...state.unifiedEndpoints.filter((s) => s.endpoint !== record.endpoint),
+        record,
+      ];
+      saveState();
+    },
+    removeUnifiedEndpoint(endpoint) {
+      const next = state.unifiedEndpoints.filter((s) => s.endpoint !== endpoint);
+      if (next.length === state.unifiedEndpoints.length) return;
+      state.unifiedEndpoints = next;
+      saveState();
+    },
     async notifySessionComplete(sessionId, sessionName) {
-      if (state.subscriptions.length === 0) return;
+      if (state.subscriptions.length === 0 && state.unifiedEndpoints.length === 0) return;
       const payloadFor = (locale: string) => ({
         title: sessionName ?? localeText(locale, "sessionComplete"),
         body: localeText(locale, "taskFinished"),
@@ -151,6 +193,17 @@ export function createWebPushNotifier(environment: WebPushEnvironment): WebPushN
           const statusCode = pushStatusCode(error);
           if (statusCode === 404 || statusCode === 410) {
             state.subscriptions = state.subscriptions.filter((s) => s.endpoint !== subscription.endpoint);
+            pruned = true;
+          }
+        }
+      }
+      for (const record of [...state.unifiedEndpoints]) {
+        try {
+          await environment.sendUnified(record, JSON.stringify(payloadFor(record.locale)));
+        } catch (error) {
+          const statusCode = pushStatusCode(error);
+          if (statusCode === 404 || statusCode === 410) {
+            state.unifiedEndpoints = state.unifiedEndpoints.filter((s) => s.endpoint !== record.endpoint);
             pruned = true;
           }
         }
@@ -177,6 +230,14 @@ export function getVapidPublicKey(): Promise<string> {
 
 export function addSubscription(subscription: PushSubscriptionRecord): Promise<void> {
   return getNotifier().then((notifier) => notifier.addSubscription(subscription));
+}
+
+export function addUnifiedEndpoint(record: UnifiedPushRecord): Promise<void> {
+  return getNotifier().then((notifier) => notifier.addUnifiedEndpoint(record));
+}
+
+export function removeUnifiedEndpoint(endpoint: string): Promise<void> {
+  return getNotifier().then((notifier) => notifier.removeUnifiedEndpoint(endpoint));
 }
 
 export async function notifySessionComplete(sessionId: string, sessionName?: string): Promise<void> {
