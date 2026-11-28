@@ -267,15 +267,18 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
     setPushRegistering(true);
     setPushStatus(null);
     try {
-      if (typeof window === "undefined" || !("Notification" in window)) {
-        throw new Error("unsupported or not permitted");
+      if (typeof window === "undefined" || !window.isSecureContext) {
+        throw new Error(t("settings.pushInsecure"));
+      }
+      if (!("Notification" in window)) {
+        throw new Error(t("settings.pushNeedsHomeScreen"));
       }
       const permission = Notification.permission === "default"
         ? await Notification.requestPermission()
         : Notification.permission;
-      if (permission !== "granted") throw new Error("unsupported or not permitted");
+      if (permission !== "granted") throw new Error(t("settings.pushDenied"));
       const ok = await setupPushSubscription(locale);
-      if (!ok) throw new Error("unsupported or not permitted");
+      if (!ok) throw new Error(t("settings.pushUnavailable"));
       setPushStatus({ kind: "ok", message: t("settings.pushRegistered") });
     } catch (cause) {
       setPushStatus({ kind: "error", message: `${t("settings.pushRegisterFailed")} ${errorMessage(cause)}` });

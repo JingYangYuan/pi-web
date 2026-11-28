@@ -7,6 +7,24 @@
 
 let activeSubscriptionPromise: Promise<boolean> | null = null;
 
+// A failed service-worker registration leaves `ready` pending forever; the
+// button would spin instead of telling the user that push is unavailable.
+const SW_READY_TIMEOUT_MS = 8000;
+
+async function serviceWorkerReady(): Promise<ServiceWorkerRegistration | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      navigator.serviceWorker.ready,
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), SW_READY_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 // Standard base64url → Uint8Array conversion for applicationServerKey.
 function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
@@ -37,7 +55,8 @@ export async function setupPushSubscription(locale: string): Promise<boolean> {
       const { publicKey } = await configResponse.json() as { publicKey?: string };
       if (!publicKey) return false;
 
-      const registration = await navigator.serviceWorker.ready;
+      const registration = await serviceWorkerReady();
+      if (!registration) return false;
       let subscription = await registration.pushManager.getSubscription();
       if (!subscription) {
         subscription = await registration.pushManager.subscribe({
