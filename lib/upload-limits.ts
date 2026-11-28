@@ -1,7 +1,6 @@
 import fs from "fs";
 
 const MB = 1024 * 1024;
-const DEFAULT_FILE_BYTES = 25 * MB;
 const DEFAULT_TOTAL_BYTES = 100 * MB;
 const LIMITS_FILE = process.env.PI_HUB_LIMITS_FILE ?? "/etc/pihub/limits.json";
 
@@ -45,7 +44,9 @@ export function readUploadLimits(): UploadLimits {
   const file = Math.min(
     positiveInt(stored?.maxUploadFileBytes) ??
       envInt("PI_WEB_MAX_UPLOAD_FILE_BYTES") ??
-      DEFAULT_FILE_BYTES,
+      // A standalone pi-web keeps pi's own behaviour: one file may use the
+      // whole request limit. A hub always writes both limits explicitly.
+      total,
     total,
   );
   return {
