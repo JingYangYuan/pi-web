@@ -67,6 +67,11 @@ export default function RootLayout({
     <html lang="en" translate="no" className={`${notoSansMono.variable} notranslate`} suppressHydrationWarning>
       <head>
         <link rel="manifest" href="/manifest.webmanifest" crossOrigin="use-credentials" />
+        {/* Next 16 emits only the standard `mobile-web-app-capable` (#70272/#70363).
+            iOS still uses Apple's tag to launch a Home Screen site as a standalone
+            web app, which Web Push requires; keep it even when the manifest cannot
+            be read (Pi Hub serves it behind the login session). */}
+        <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="google" content="notranslate" />
         <script
           dangerouslySetInnerHTML={{
