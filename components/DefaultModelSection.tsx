@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useI18n } from "@/hooks/useI18n";
+import type { MessageKey, Translate } from "@/lib/i18n/types";
 import { ConfigButton } from "./SettingsUi";
 import {
   defaultPreferencesFailure,
@@ -27,8 +28,18 @@ interface ModelsResponse {
 }
 
 /** The reasoning menu's own words for a level ("High reasoning", "High 推理"). */
-function thinkingLevelLabel(level: ThinkingLevel, t: (key: string) => string): string {
-  return t(`chat.thinking${level.charAt(0).toUpperCase()}${level.slice(1)}`);
+const THINKING_LEVEL_KEYS: Record<ThinkingLevel, MessageKey> = {
+  off: "chat.thinkingOff",
+  minimal: "chat.thinkingMinimal",
+  low: "chat.thinkingLow",
+  medium: "chat.thinkingMedium",
+  high: "chat.thinkingHigh",
+  xhigh: "chat.thinkingXhigh",
+  max: "chat.thinkingMax",
+};
+
+function thinkingLevelLabel(level: ThinkingLevel, t: Translate): string {
+  return t(THINKING_LEVEL_KEYS[level]);
 }
 
 /**
